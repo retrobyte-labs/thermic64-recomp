@@ -125,10 +125,10 @@ Proton.
 
 ## Updates
 
-Test builds are named `v0.1.0-beta.1`, `v0.1.0-beta.2`, … and marked as
-pre-release. They are built from the branch `nightly`, at most once a night. A
-version tested on a Steam Deck then comes from `main` as `v0.1.0`; the next
-betas lead to `v0.1.1`, and so on. Each stable version sorts after its betas.
+Releases are named `nightly-<date>-t<time>-<commit>` (UTC) and marked as
+pre-release. They are built from the branch `nightly`, at most once a night.
+Releases named `v0.1.0`, `v0.1.1`, … will follow from `main` once a version has
+been tested on a Steam Deck.
 
 - **RecompLauncher, added by GitHub link:** the game page's **Updates** tab
   lists the releases.
