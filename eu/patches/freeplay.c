@@ -84,7 +84,7 @@ void func_802CAA90(s32 objId);
 #define FREE_ISLANDS 4
 #define FREE_VEHICLES 6
 #define FREE_PILOTS 6
-#define FREE_MAX_ROWS 3
+#define FREE_MAX_ROWS 4
 #define FREE_PLAYERS 2
 // Size of D_80362748[0] and of the second player's copy in splitscreen.c.
 #define FREE_VEHICLE_DATA_SIZE 0x740
@@ -130,6 +130,7 @@ static s32 sSelDuelGoal = 2; // index into sDuelGoals
 static s32 sSelDuelTime = 2; // index into sDuelMinutes
 static s32 sSelColl = SPLIT_COLLISION_OFF; // players touching each other: off, bounce, crash
 static s32 sSelCrashContinue = 0; // 0: a hit restarts the flight
+static s32 sSelRocketsOff = 0; // 1: no rockets in this flight
 
 // Online selection and flight.
 static s32 sOnline = 0;        // the running flight is shared over the internet
@@ -421,14 +422,16 @@ static s32 freeDuelNumber(void) {
 static u32 freeDuelPack(void) {
     u32 number = (sSelDuelMode == FREE_DUEL_OFF) ? 0 : (u32)freeDuelNumber();
 
-    return (u32)sSelCrashContinue | ((u32)sSelDuelMode << 4) | (number << 8);
+    return (u32)sSelCrashContinue | ((u32)(sSelRocketsOff ? 1 : 0) << 1) | ((u32)sSelDuelMode << 4) | (number << 8);
 }
 
 static void freeDuelUnpack(u32 packed) {
     s32 mode = (s32)((packed >> 4) & 3u);
     s32 number = (s32)((packed >> 8) & 0xFFu);
+    s32 rocketsOff = (s32)((packed >> 1) & 1u);
 
-    if (mode != FREE_DUEL_POINTS && mode != FREE_DUEL_TIME) {
+    freeRocketsEnable(!rocketsOff);
+    if ((mode != FREE_DUEL_POINTS && mode != FREE_DUEL_TIME) || rocketsOff) {
         mode = FREE_DUEL_OFF;
     }
     freeDuelConfigure(mode, (mode == FREE_DUEL_TIME) ? number * 60 : number);
@@ -448,7 +451,7 @@ static s32 freeStartFlight(void) {
         return FALSE;
     }
     pw64_set_split_enabled(sPlayers == 2);
-    freeDuelUnpack((sPlayers == 2) ? freeDuelPack() : 0);
+    freeDuelUnpack((sPlayers == 2) ? freeDuelPack() : (freeDuelPack() & 2u));
     return TRUE;
 }
 
@@ -490,6 +493,7 @@ static s32 freeStartOnline(void) {
     sRematchPeer = 0;
     sSelIsland = (s32)sHostStart.cls;
     sSelCrashContinue = (sHostStart.test & 1u) != 0;
+    sSelRocketsOff = (sHostStart.test & 2u) != 0;
     freeDuelUnpack(sHostStart.test);
     pw64_set_split_enabled(0);
     splitSetOnlineCollisionMode((s32)sHostStart.collMode);
@@ -512,7 +516,10 @@ static void freeBeginBoxes(void) {
 #define FREE_ROW_HEIGHT 37
 
 static s32 freePageRows(void) {
-    return (sSelPage == FREE_PAGE_COMMON || sSelPage == FREE_PAGE_DUEL) ? 3 : 2;
+    if (sSelPage == FREE_PAGE_COMMON) {
+        return 4;
+    }
+    return (sSelPage == FREE_PAGE_DUEL) ? 3 : 2;
 }
 
 static s32 freeSelOnline(void) {
@@ -740,6 +747,8 @@ static void freeDrawSelectScreen(const FreeLink* link, s32 failed) {
         labels[0] = freeText("Island", "Insel", "Ile");
         labels[1] = freeText("Players", "Spieler", "Joueurs");
         labels[2] = freeText("On crash", "Bei Absturz", "En cas de choc");
+        labels[3] = freeText("Rockets", "Raketen", "Roquettes");
+        values[3] = sSelRocketsOff ? freeText("Off", "Aus", "Non") : freeText("On", "An", "Oui");
         values[0] = freeIslandName(sSelIsland);
         values[1] = freeSelOnline() ? "Online" : ((sSelPlayers == 2) ? "2" : "1");
         values[2] = sSelCrashContinue ? freeText("Fly on", "Weiterfliegen", "Continuer")
@@ -837,8 +846,10 @@ static void freeChangeValue(s32 step) {
             sSelIsland = (sSelIsland + step + FREE_ISLANDS) % FREE_ISLANDS;
         } else if (sSelRow == 1) {
             sSelPlayers = ((sSelPlayers - 1 + step + FREE_SEL_ONLINE) % FREE_SEL_ONLINE) + 1;
-        } else {
+        } else if (sSelRow == 2) {
             sSelCrashContinue ^= 1;
+        } else {
+            sSelRocketsOff ^= 1;
         }
     } else if (sSelPage == FREE_PAGE_DUEL) {
         if (sSelRow == 0) {

@@ -193,7 +193,8 @@ cannonball). There are no tasks and no time limit, and nothing is saved.
 
 Every vehicle can fire rockets with **L** (the gyrocopter also with Z). With two
 players, on one machine or online, a hit counts a point and the one who was hit
-starts again.
+starts again. The **Rockets** setting on the first page switches them off for the
+whole flight (online, the host decides); a duel needs them and is off then.
 
 With two players there is also a **Duel** page: off, first to a number of hits,
 or most hits in a time. Whoever is ahead when the goal or the time is reached

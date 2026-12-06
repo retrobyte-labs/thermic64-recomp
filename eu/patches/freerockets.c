@@ -7,6 +7,7 @@
 #include "freeplay.h"
 #include "splitscreen.h"
 
+#include <uv_audio.h>
 #include <uv_math.h>
 #include <uv_string.h>
 
@@ -23,9 +24,9 @@
 #include "app/code_7FE00.h"
 
 extern f32 D_8034F850;
+extern s32 gFreePlayActive;
 extern f32 D_8034F854;
 
-s32 func_802F6E74(GyrocopterData* arg0);
 s32 func_802F6EE0(GyrocopterData* arg0);
 void func_802F7224(GyrocopterData* arg0);
 void func_8030B240(Mtx4F* arg0);
@@ -68,6 +69,13 @@ typedef struct {
 } RocketVehicle;
 
 static GyrocopterData sLauncher[ROCKET_PLAYERS] __attribute__((aligned(16)));
+// Rockets switched off in the selection: nobody fires, no crosshair, no hint.
+static s32 sRocketsOff = FALSE;
+// Sound of a launcher rocket in flight (the gyrocopter keeps its own in its data).
+static u8 sRocketSound[ROCKET_PLAYERS][ROCKET_SLOTS];
+// Crosshair height as shown: follows the camera, but without its jitter.
+static f32 sAimShown[ROCKET_PLAYERS];
+static s32 sAimShownValid[ROCKET_PLAYERS];
 // The rockets of each player: the own gyrocopter data or the launcher.
 static GyrocopterData* sRack[ROCKET_PLAYERS];
 static Vec3F sFrom[ROCKET_PLAYERS][ROCKET_SLOTS];
@@ -115,12 +123,109 @@ static void rocketMessage(s32 player, s32 message, f32 seconds) {
     sMessageTime[player] = seconds;
 }
 
+// ---- sound of the launcher's rockets --------------------------------------
+// The same emitter the gyrocopter uses: it plays while the rocket flies and is
+// released as soon as the rocket is gone, so nothing keeps sounding.
+static void rocketSoundStop(s32 player, s32 i) {
+    u8 id = sRocketSound[player][i];
+
+    if (id != 0xFF) {
+        uvEmitterSetVol(id, 0.0f);
+        uvEmitterRelease(id);
+        sRocketSound[player][i] = 0xFF;
+    }
+}
+
+static void rocketSoundStopAll(s32 player) {
+    s32 i;
+
+    for (i = 0; i < ROCKET_SLOTS; i++) {
+        rocketSoundStop(player, i);
+    }
+}
+
+static void rocketSoundStart(s32 player, s32 i) {
+    u8 id;
+
+    rocketSoundStop(player, i);
+    id = uvEmitterLookup();
+    if (id == 0xFF) {
+        return;
+    }
+    uvEmitterFromModel(id, SFX_GYRO_MISSILE_FIRE);
+    uvEmitterSetVol(id, 0.6f);
+    uvEmitterProps(id, EMITTER_PROP_NEAR(0.0f), EMITTER_PROP_FAR(1000.0f), EMITTER_PROP_ATTR(0x18),
+                   EMITTER_PROP_END);
+    sRocketSound[player][i] = id;
+}
+
+// Once per frame after the launcher moved its rockets.
+static void rocketSoundUpdate(s32 player, GyrocopterData* rack) {
+    s32 i;
+
+    for (i = 0; i < ROCKET_SLOTS; i++) {
+        u8 id = sRocketSound[player][i];
+        s32 state = rack->unk690[i].unk48;
+
+        if (id == 0xFF) {
+            continue;
+        }
+        if (state == ROCKET_FLYING) {
+            uvEmitterSetVol(id, 1.0f);
+            uvEmitterSetMatrix(id, &rack->unk690[i].unk0);
+            uvEmitterTrigger(id);
+        } else if (state == ROCKET_HIT) {
+            uvEmitterSetMatrix(id, &rack->unk690[i].unk0);
+        } else {
+            rocketSoundStop(player, i);
+        }
+    }
+}
+
+void freeRocketsEnable(s32 on) {
+    s32 p;
+
+    sRocketsOff = !on;
+    for (p = 0; p < ROCKET_PLAYERS && sRocketsOff; p++) {
+        if (sMessage[p] == ROCKET_MSG_HINT) {
+            rocketMessage(p, ROCKET_MSG_NONE, 0.0f);
+        }
+    }
+}
+
+s32 freeRocketsEnabled(void) {
+    return !sRocketsOff;
+}
+
+// While the rockets are off the gyrocopter finds no free rocket either.
+RECOMP_PATCH s32 func_802F6E74(GyrocopterData* gcData) {
+    s32 i;
+
+    if (gFreePlayActive && sRocketsOff) {
+        return -1;
+    }
+    if ((D_8034F850 - gcData->unk738) < 0.5f) {
+        return -1;
+    }
+    for (i = 0; i < ROCKET_SLOTS; i++) {
+        if (gcData->unk690[i].unk48 == 0) {
+            break;
+        }
+    }
+    if (i == ROCKET_SLOTS) {
+        return -1;
+    }
+    return i;
+}
+
 void freeRocketsReset(void) {
     s32 p;
     s32 i;
 
     for (p = 0; p < ROCKET_PLAYERS; p++) {
         for (i = 0; i < ROCKET_SLOTS; i++) {
+            rocketSoundStop(p, i);
+            sRocketSound[p][i] = 0xFF;
             sLauncher[p].unk690[i].unk48 = 0;
             sLauncher[p].unk690[i].unk44 = 0.0f;
             sLauncher[p].unk690[i].unk4C = ROCKET_NO_FX;
@@ -134,7 +239,12 @@ void freeRocketsReset(void) {
         sPoints[p] = 0;
         sProtect[p] = ROCKET_PROTECT_SECONDS;
         sAim[p] = ROCKET_AIM_NONE;
-        rocketMessage(p, ROCKET_MSG_HINT, ROCKET_HINT_SECONDS);
+        sAimShownValid[p] = FALSE;
+        if (sRocketsOff) {
+            rocketMessage(p, ROCKET_MSG_NONE, 0.0f);
+        } else {
+            rocketMessage(p, ROCKET_MSG_HINT, ROCKET_HINT_SECONDS);
+        }
     }
     for (i = 0; i < ROCKET_SLOTS; i++) {
         sRemoteSlot[i] = -1;
@@ -219,6 +329,7 @@ void freeRocketsRelease(void) {
 
     for (p = 0; p < ROCKET_PLAYERS; p++) {
         rocketRemoveGlows(&sLauncher[p]);
+        rocketSoundStopAll(p);
         for (i = 0; i < ROCKET_SLOTS; i++) {
             sLauncher[p].unk690[i].unk48 = 0;
         }
@@ -233,6 +344,7 @@ void freeRocketsDrop(Unk80362690_Unk0* slot, s32 player) {
     if (slot->veh == VEHICLE_GYROCOPTER) {
         rocketRemoveGlows((GyrocopterData*)slot->vehicleData);
     }
+    rocketSoundStopAll(player);
     sProtect[player] = ROCKET_PROTECT_SECONDS;
     sAim[player] = ROCKET_AIM_NONE;
 }
@@ -334,6 +446,24 @@ static s32 rocketAimHeight(Camera* camera) {
     return (s32)(center + ((half * ROCKET_AIM_TAN * camera->unk20) / camera->clipY0));
 }
 
+// The camera swings with the vehicle: the crosshair follows it softly instead of
+// jumping with every small movement.
+static s32 rocketAimSmooth(s32 player, s32 target) {
+    if (!sAimShownValid[player]) {
+        sAimShown[player] = (f32)target;
+        sAimShownValid[player] = TRUE;
+    } else {
+        f32 step = (f32)target - sAimShown[player];
+
+        if (step > 40.0f || step < -40.0f) {
+            sAimShown[player] = (f32)target;
+        } else {
+            sAimShown[player] += step * 0.15f;
+        }
+    }
+    return (s32)sAimShown[player];
+}
+
 // One player's part of the frame: where the vehicle is, fire, move the launcher.
 static void rocketPlayerFrame(Unk80362690* arg0, s32 player) {
     Unk80362690_Unk0* slot = &arg0->unkC[arg0->unk9C];
@@ -368,10 +498,10 @@ static void rocketPlayerFrame(Unk80362690* arg0, s32 player) {
     flying = freeplayInFlight(player) && slot->unkA == 1;
     sHittable[player] = flying && sProtect[player] <= 0.0f;
 
-    allowed = flying;
+    allowed = flying && !sRocketsOff;
     if (slot->veh == VEHICLE_GYROCOPTER) {
         // As with Z: only in the air.
-        allowed = flying && rack->unkC0 == 0 && rack->unkDC > 1.0f;
+        allowed = allowed && rack->unkC0 == 0 && rack->unkDC > 1.0f;
         // The game's own crosshair (while Z is held) would be a second one.
         hudGetState()->renderFlags &= ~HUD_RENDER_RETICLE;
     } else {
@@ -391,17 +521,24 @@ static void rocketPlayerFrame(Unk80362690* arg0, s32 player) {
 
     if (allowed) {
         sAim[player] = (func_802F6E74(rack) >= 0) ? ROCKET_AIM_READY : ROCKET_AIM_LOADING;
-        sAimY[player] = rocketAimHeight(slot->unk70);
+        sAimY[player] = rocketAimSmooth(player, rocketAimHeight(slot->unk70));
         if (demoButtonPress(arg0->unk9C, L_TRIG) != 0 && func_802F6EE0(rack) != 0 &&
             slot->veh != VEHICLE_GYROCOPTER) {
+            s32 n;
+
             // The gyrocopter has its own sound for this.
-            sndPlaySfx(SFX_GYRO_MISSILE_FIRE);
+            for (n = 0; n < ROCKET_SLOTS; n++) {
+                if (rack->unk690[n].unk48 == ROCKET_FLYING && sRocketSound[player][n] == 0xFF) {
+                    rocketSoundStart(player, n);
+                }
+            }
         }
     }
 
     // The gyrocopter moves its rockets itself.
     if (slot->veh != VEHICLE_GYROCOPTER) {
         func_802F7224(rack);
+        rocketSoundUpdate(player, rack);
     }
 }
 

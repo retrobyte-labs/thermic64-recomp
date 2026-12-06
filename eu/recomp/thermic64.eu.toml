@@ -68,6 +68,8 @@ ignored = [
     "hudDrawCannonball",
     "hudDrawLowFuel",
     "hudDrawStartText",
+    # Free-play rockets can be switched off (eu/patches/freerockets.c)
+    "func_802F6E74",
     # Phase 4: EU 2-Player Separate Pilot Select & 2P Results Scoreboard (eu/patches/splitscreen.c)
     "gameUpdateStatePilotSelect",
     "func_802DE5B0",

@@ -26,6 +26,11 @@ s32 freeDuelResult(void);
 s32 freeDuelPoints(s32 player);
 f32 freeDuelClock(void);
 
+/* Rockets on or off for the flight (chosen before it is loaded). With them off
+ * nobody can fire and there is no crosshair, hint or duel. */
+void freeRocketsEnable(s32 on);
+s32 freeRocketsEnabled(void);
+
 /* A flight is being set up: no rockets, no points. */
 void freeRocketsReset(void);
 /* Before the flight is unloaded. */
