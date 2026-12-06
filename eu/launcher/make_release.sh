@@ -26,7 +26,7 @@ MIRROR="${UBUNTU_MIRROR:-http://archive.ubuntu.com/ubuntu}"
 TOOL="${APPIMAGETOOL:-$HOME/tools/appimagetool-x86_64.AppImage}"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 NAME="thermic64-recomp-$VERSION-linux-x86_64"
-PACKAGES=(build-essential clang lld cmake ninja-build pkg-config git ca-certificates
+PACKAGES=(build-essential clang lld cmake ninja-build ccache pkg-config git ca-certificates
           python3 python3-venv rsync file binutils-mips-linux-gnu
           libsdl2-dev libfreetype-dev libgtk-3-dev libvulkan-dev)
 

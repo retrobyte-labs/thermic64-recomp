@@ -72,8 +72,15 @@ fi
 
 echo
 echo "=== configure (EU) ==="
+# With a compiler cache (the launcher sets CCACHE_DIR), an update only compiles
+# the files whose content changed, whatever their dates are.
+LAUNCHER=()
+if [ -n "${CCACHE_DIR:-}" ] && command -v ccache > /dev/null; then
+    LAUNCHER=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
 cmake -S "$EU_DIR" -B "$BUILD_DIR" -G Ninja \
-    -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+    -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" "${LAUNCHER[@]}" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DPW64_WITH_RUNTIME=ON -DPW64_WITH_RECOMPILED=ON -DPW64_WITH_FRONTEND=ON \
@@ -82,6 +89,10 @@ cmake -S "$EU_DIR" -B "$BUILD_DIR" -G Ninja \
 echo
 echo "=== build (EU) ==="
 cmake --build "$BUILD_DIR" --target Thermic64Recomp -j "$JOBS"
+if [ ${#LAUNCHER[@]} -gt 0 ]; then
+    echo "=== compiler cache ==="
+    ccache -s | head -n 12 || true
+fi
 
 echo
 echo "Built EU: $BUILD_DIR/Thermic64Recomp"

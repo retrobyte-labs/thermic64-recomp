@@ -293,11 +293,18 @@ STAGES = [("=== submodule patches", .06, "Patching libraries"),
           ("=== build (EU)", .50, "Compiling")]
 
 
-def run_build(src, rom, log_path):
+def run_build(src, rom, log_path, cache=None):
     tail = collections.deque(maxlen=8)
+    env = dict(os.environ)
+    if cache is not None and shutil.which("ccache"):
+        # Kept between updates: files whose content did not change are not
+        # compiled again. The sources are unpacked anew each time, so their
+        # dates differ; only the content counts.
+        env.update(CCACHE_DIR=str(cache / "ccache"), CCACHE_MAXSIZE="4G", CCACHE_COMPRESS="1",
+                   CCACHE_NOHASHDIR="1", CCACHE_SLOPPINESS="include_file_mtime,include_file_ctime,time_macros")
     compiling, last = False, 0.0
     with open(log_path, "w", encoding="utf-8") as log:
-        p = subprocess.Popen(["bash", "eu/tools/build_linux_eu.sh", str(rom)], cwd=src, text=True,
+        p = subprocess.Popen(["bash", "eu/tools/build_linux_eu.sh", str(rom)], cwd=src, env=env, text=True,
                              errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for line in p.stdout:
             log.write(line)
@@ -367,7 +374,7 @@ def prepare(data, game, accepted, ms_accepted=False):
         shutil.rmtree(src / path, ignore_errors=True)
         shutil.copytree(cached, src / path, symlinks=True)
 
-    run_build(src, kept, data / "build.log")
+    run_build(src, kept, data / "build.log", cache)
 
     progress(0.98, "Installing")
     out = src / "eu" / "build-linux"
