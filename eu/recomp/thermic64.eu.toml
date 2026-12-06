@@ -1,0 +1,137 @@
+# N64Recomp config for the European version.
+#
+# ELF input mode on the pure-disassembly splat ELF (eu/tools/build_eu_elf.sh).
+# Paths are relative to this file.
+
+[input]
+elf_path = "../thermic64.eu.elf"
+entrypoint = 0x80200050
+output_func_path = "../RecompiledFuncs"
+functions_per_output_file = 50
+
+bss_section_suffix = "_bss"
+
+recomp_include = """#include "recomp.h"
+#include "reimplemented_decls.h""""
+
+[patches]
+stubs = []
+
+# Game functions replaced by the port's C patches (eu/tools/build_patches_eu.py).
+ignored = [
+    "_uvScDoneGfx",       # patches/framerate.c
+    "uvGfxBegin",         # patches/gfx.c
+    "uvGfxClearScreen",   # patches/gfx.c
+    "uvVtxRect",          # patches/widescreen.c (EU: FillRectangle)
+    "uvVtxEndPoly",       # patches/widescreen.c
+    "uvChan_80204C94",    # patches/widescreen.c
+    "uvChan_80204D94",    # patches/widescreen.c
+    "uvChan_80204FE4",    # patches/widescreen.c
+    "hudDrawHangGlider",  # patches/hud.c
+    "hudDrawRocketPack",  # patches/hud.c
+    "hudDrawGyrocopter",  # patches/hud.c
+    "hudDrawSkyDiving",   # patches/hud.c
+    "hudDrawJumbleHopper",# patches/hud.c
+    "hudDrawBirdman",     # patches/hud.c
+    "hudDrawCamera",      # patches/hud.c
+    "hudDrawBox",         # patches/hud.c
+    "uvFontGenDlist",     # patches/hud.c (EU: stride 8304, FontMessage 0x74)
+    "uvGfxMtxProjPushF",  # patches/interpolation.c
+    "_uvDobjsDraw",       # patches/interpolation.c
+    "uvDobj_8021771C",    # patches/interpolation.c
+    "uvChan_80205CE4",    # patches/interpolation.c
+    "_uvEnvDraw",         # patches/interpolation.c
+    "uvClkGetSec",        # patches/clocks.c
+    # EU 2-Player Split-Screen PoC (eu/patches/splitscreen.c)
+    "uvGfxMstackPushF",
+    "uvGfxMstackPushL",
+    "uvGfxMstackTop",
+    "uvSprtDisplayList",
+    "uvEventRemoveCb",
+    "uvControllerGetStick",
+    "uvControllerButtonCheck",
+    "uvControllerGetButton",
+    "uvControllerButtonPress",
+    "uvControllerButtonRelease",
+    "func_802EDDEC",
+    "gameUpdateStateTestSetup",
+    "gameUpdateStateTestUpdate",
+    "func_802ECE94",
+    # EU 2-Player native title screen menu entry (eu/patches/splitscreen.c)
+    "func_803427FC",
+    "func_80343550",
+    "introSceneRunner",
+    # Phase 3b: EU 2-Player Cannonball & Skydiving (eu/patches/splitscreen.c)
+    "cannonLoad802D77D8",
+    "cannonFrame802D7B7C",
+    "skydivingBelow",
+    "hudDrawCannonball",
+    "hudDrawLowFuel",
+    "hudDrawStartText",
+    # Phase 4: EU 2-Player Separate Pilot Select & 2P Results Scoreboard (eu/patches/splitscreen.c)
+    "gameUpdateStatePilotSelect",
+    "func_802DE5B0",
+    "gameUpdateStateResults",
+    "gameUpdateStateResultsCB",
+]
+
+# _uvScDlistRecover writes SP_STATUS_REG to halt/reset RSP.
+[[patches.instruction]]
+func = "_uvScDlistRecover"
+vram = 0x8022B768
+value = 0x00000000 # sw $t6, 0x10($t7) -> nop
+
+# func_80231A10 reads/writes CP0 Count ($9); dead code on host.
+[[patches.instruction]]
+func = "func_80231A10"
+vram = 0x80231A80
+value = 0x00000000 # mfc0 $v0, $9 -> nop
+
+[[patches.instruction]]
+func = "func_80231A10"
+vram = 0x80231A88
+value = 0x00000000 # mtc0 $a0, $9 -> nop
+
+# PAL 50 Hz -> 60 Hz audio frame pacing in amCreateAudioMgr:
+# librecomp runs VI retrace at 60 Hz. EU's original `lui $at, 0x4248` (50.0f) sets
+# minFrameSize = 432 samples/VI (25920 Hz > 22050 Hz), so the audio queue grows
+# unboundedly at 60 FPS until samplesLeft exceeds 33332 and `(s16)(frameSize -
+# samplesLeft + 116)` wraps from -32768 to +32752 in __amHandleFrameMsg, overflowing
+# ACMDList over gAudioHeap/bankFile and crashing in do_dma (SIGSEGV).
+# Using 60.0f (0x4270) matches US amCreateAudioMgr (frameSize=368, minFrameSize=352).
+[[patches.instruction]]
+func = "amCreateAudioMgr"
+vram = 0x80203B50
+value = 0x3C014270 # lui $at, 0x4270 (60.0f)
+
+# Guard __amHandleFrameMsg against s16 wrap if audio playback stalls (e.g. sleep/BT):
+# Compare the full 32-bit signed `$t0` (frameSize - samplesLeft + 0x74) against
+# minFrameSize (`$v1`) instead of the 16-bit truncated `$a3`.
+[[patches.instruction]]
+func = "__amHandleFrameMsg"
+vram = 0x80203FC8
+value = 0x0103082A # slt $at, $t0, $v1
+
+# Fix original N64 uninitialized stack variable `u8 sp5B` at 0x5B($sp) in
+# hangGliderMovementFrame (EU 0x802F20B0). When 0x5B($sp) is non-zero (which
+# happens whenever the caller's stack frame layout differs, e.g. split-screen),
+# glider stick steering is zeroed out and the left stick moves only the camera.
+[[patches.instruction]]
+func = "hangGliderMovementFrame"
+vram = 0x802F2158
+value = 0x24090000 # addiu $t1, $zero, 0 (was lbu $t1, 0x5B($sp))
+
+[[patches.instruction]]
+func = "hangGliderMovementFrame"
+vram = 0x802F224C
+value = 0x24090000 # addiu $t1, $zero, 0 (was lbu $t1, 0x5B($sp))
+
+[[patches.instruction]]
+func = "hangGliderMovementFrame"
+vram = 0x802F22E8
+value = 0x240F0000 # addiu $t7, $zero, 0 (was lbu $t7, 0x5B($sp))
+
+[[patches.instruction]]
+func = "hangGliderMovementFrame"
+vram = 0x802F22F4
+value = 0x240F0000 # addiu $t7, $zero, 0 (was lbu $t7, 0x5B($sp))

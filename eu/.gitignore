@@ -1,0 +1,22 @@
+# Generated / ROM-derived files -- NEVER commit!
+*.z64
+*.n64
+*.v64
+*.rom
+*.elf
+*.o
+*.a
+*.bin
+*.sym
+*.map
+*.ld
+!/recomp/eu_syms.ld
+/work/
+/RecompiledFuncs/
+/RecompiledPatches/
+/build*/
+/dist/
+/recomp/*.full.toml
+__pycache__/
+*.pyc
+.venv/

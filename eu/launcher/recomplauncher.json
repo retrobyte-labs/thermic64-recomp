@@ -1,0 +1,49 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Thermic64: Recompiled",
+  "repo": "retrobyte-labs/thermic64-recomp",
+  "system": { "linux": { "glibc": "2.39" } },
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your ROM dump (European version, NPWP)",
+      "formats": [{ "type": "file", "extensions": ["z64", "n64", "v64", "zip"] }]
+    },
+    {
+      "id": "relay",
+      "role": "other",
+      "optional": true,
+      "label": "Own online relay (relay.txt)",
+      "help": "A text file with one line: host:port. Leave empty to use the built-in default, a relay on this PC (127.0.0.1:46464).",
+      "formats": [{ "type": "file", "extensions": ["txt"] }]
+    }
+  ],
+  "prepare": {
+    "program": ["Thermic64"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Building the game from your ROM",
+    "done": ["{data}/build/Thermic64Recomp", "{data}/build/stamp.json"],
+    "keeps_copy": true,
+    "options": [
+      {
+        "id": "downloads",
+        "label": "Download build parts",
+        "note": "RecompFrontend from GitHub (no published licence), needed for menus and input.",
+        "os": ["linux"],
+        "required": true,
+        "args": ["--accept-downloads"]
+      }
+    ]
+  },
+  "start": {
+    "program": ["Thermic64"],
+    "args": ["--play", "--relay-file={input:relay}"]
+  },
+  "saves": [
+    "{data}/Thermic64Recomp/saves",
+    "{data}/Thermic64Recomp/general.json",
+    "{data}/Thermic64Recomp/online.json"
+  ],
+  "folders": { "game": [{ "path": "{data}/build" }] }
+}

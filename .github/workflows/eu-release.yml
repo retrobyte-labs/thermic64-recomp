@@ -1,0 +1,313 @@
+# Builds of the EU installer (Linux / Steam Deck, and Windows). Needs no ROM: a
+# release holds only sources and build tools.
+#
+# Windows (eu-windows-release-build.yml) is built beside Linux, for now in
+# nightlies only: set WINDOWS_IN_STABLE to true once it works with a real ROM.
+# Both go into one draft release, published only when every build succeeded.
+#
+# Stable: every push to main with a change other than documentation or CI files
+#   builds a normal release, tag v<version>. The first one is v0.1.0, then the
+#   patch number counts up. For a new minor or major version: "Run workflow",
+#   channel stable, with that version.
+# Nightly: once per night from the branch nightly, only if it has such a change
+#   since the last nightly. Pre-release, tag nightly-<date>-t<HHMM>-<commit>
+#   (UTC). The last 5 are kept.
+#
+# Every build has its own tag, because RecompLauncher finds updates by the tag.
+# RecompLauncher takes the order of GitHub's release list, and GitHub orders
+# releases of the same day by their tag name. So a later tag must also sort
+# higher: the time comes before the commit id. Its "t" sorts above the commit
+# ids of the older tags nightly-<date>-<commit>.
+# File names carry only the date or version: for an AppImage added by hand,
+# RecompLauncher sees a newer one as the same game only if the names match
+# apart from such parts. So no commit id and no channel word in the file name:
+# one library entry can be switched between stable and nightly.
+# The schedule and the "Run workflow" button only work from the copy of this
+# file on main. Keep it the same on main and nightly.
+name: EU installer release
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 2 * * *'   # 02:23 UTC, builds nightly
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: What to build (stable = main, nightly = branch nightly)
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+      version:
+        description: Stable only, e.g. 0.2.0 (empty = next patch number)
+        type: string
+        required: false
+      force:
+        description: Build even without changes
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# One run per channel at a time, so two stable builds never pick the same number.
+concurrency:
+  group: eu-release-${{ github.event_name == 'push' && 'stable' || inputs.channel || 'nightly' }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ github.event_name == 'push' && 'stable' || inputs.channel || 'nightly' }}
+  KEEP_NIGHTLIES: 5
+  WINDOWS_IN_STABLE: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      branch: ${{ steps.check.outputs.branch }}
+      sha: ${{ steps.check.outputs.sha }}
+      tag: ${{ steps.check.outputs.tag }}
+      file: ${{ steps.check.outputs.file }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      week: ${{ steps.check.outputs.week }}
+      windows: ${{ steps.check.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ (github.event_name == 'push' || inputs.channel == 'stable') && 'main' || 'nightly' }}
+
+      - name: Version and changes
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_INPUT: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          head="$(git rev-parse HEAD)"
+          build=true
+          if [ "$CHANNEL" = stable ]; then
+              branch=main
+              prerelease=false
+              # The highest v<x>.<y>.<z> tag. Tags, not releases: a deleted
+              # release leaves its tag, and the number stays used.
+              tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')"
+              last="$(sed -n 's#^refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' <<< "$tags" | sort -V | tail -n1)"
+              if [ -n "$VERSION_INPUT" ]; then
+                  number="${VERSION_INPUT#v}"
+                  if ! [[ "$number" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                      echo "::error::The version must look like 0.2.0"
+                      exit 1
+                  fi
+              elif [ -n "$last" ]; then
+                  number="${last#v}"
+                  number="${number%.*}.$(( ${number##*.} + 1 ))"
+              else
+                  number=0.1.0
+              fi
+              tag="v$number"
+              file="$tag"
+              if grep -qx "refs/tags/$tag" <<< "$tags"; then
+                  echo "::error::$tag exists already. Use a new version number."
+                  exit 1
+              fi
+          else
+              branch=nightly
+              prerelease=true
+              if [ -n "$VERSION_INPUT" ]; then
+                  echo "::error::A version belongs to a stable build. Choose the channel stable."
+                  exit 1
+              fi
+              now="$(date -u +%Y%m%d-t%H%M)"
+              file="${now%-*}"
+              tag="nightly-$now-${head::7}"
+              last="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+                  '[.[] | select((.draft | not) and (.tag_name | startswith("nightly-")))] | sort_by(.published_at) | last | .tag_name // empty')"
+          fi
+          # A version typed in by hand is always built.
+          if [ "$FORCE" != true ] && [ -z "$VERSION_INPUT" ] && [ -n "$last" ]; then
+              if files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$last...$head" --jq '.files[].filename')"; then
+                  grep -qvE '\.md$|^\.github/|^$' <<< "$files" || build=false
+              fi
+          fi
+          [ "$build" = true ] || echo "Nothing to build since $last." >> "$GITHUB_STEP_SUMMARY"
+          windows=false
+          if [ "$build" = true ] && [ -f eu/launcher/make_release_windows.py ] \
+              && { [ "$CHANNEL" = nightly ] || [ "$WINDOWS_IN_STABLE" = true ]; }; then
+              windows=true
+          fi
+          {
+              echo "windows=$windows"
+              echo "build=$build"
+              echo "branch=$branch"
+              echo "sha=$head"
+              echo "tag=$tag"
+              echo "file=$file"
+              echo "prerelease=$prerelease"
+              echo "week=$(date -u +%G-%V)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The builds upload their files into this draft (too large for artifacts).
+      - name: Draft release
+        if: steps.check.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          SHA: ${{ steps.check.outputs.sha }}
+          PRERELEASE: ${{ steps.check.outputs.prerelease }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          FILE: ${{ steps.check.outputs.file }}
+          WINDOWS: ${{ steps.check.outputs.windows }}
+        run: |
+          systems="Linux / Steam Deck"
+          [ "$WINDOWS" != true ] || systems="$systems und Windows"
+          {
+              printf '%s\n' \
+                  "Thermic64: Recompiled, Build von \`$BRANCH\` (${SHA::7}), $systems." \
+                  "" \
+                  "Enthält weder ROM noch Spielcode. Beim Einrichten wird aus deiner EU-ROM gebaut." \
+                  "" \
+                  "Linux / Steam Deck: AppImage herunterladen, \`chmod +x\`, starten. Das tar.gz ist dasselbe als Ordner."
+              if [ "$WINDOWS" = true ]; then
+                  printf '%s\n' \
+                      "" \
+                      "Windows 10/11 (zum Testen, noch nicht mit echter ROM geprüft): \`thermic64-recomp-$FILE-windows-x64.zip\` entpacken und \`Thermic64.exe\` starten, oder in RecompLauncher installieren."
+              fi
+          } > notes.md
+          options=()
+          [ "$PRERELEASE" != true ] || options=(--prerelease)
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$SHA" \
+              --title "$TAG" --notes-file notes.md "${options[@]}"
+
+  linux:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      # RecompFrontend is left out on purpose: it is not shipped.
+      - name: Submodules
+        run: |
+          git submodule update --init --recursive --depth 1 -- \
+              lib/N64ModernRuntime lib/RT64 lib/Pilotwings64Decomp
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap xz-utils wget file bubblewrap
+
+      # Created again every week, so Ubuntu updates get in.
+      - name: Cached build tools
+        uses: actions/cache@v6
+        with:
+          path: |
+            eu/dist/release/work/rootfs.tar.xz
+            eu/dist/release/work/packages.txt
+          key: rootfs-${{ needs.check.outputs.week }}-${{ hashFiles('eu/launcher/make_release.sh', 'lib/Pilotwings64Decomp/requirements.txt') }}
+
+      - name: Build release
+        run: bash eu/launcher/make_release.sh "${{ needs.check.outputs.file }}"
+
+      - name: Smoke test (build tools in the sandbox)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          root="$RUNNER_TEMP/rootfs"
+          mkdir -p "$root"
+          tar -xf eu/dist/release/work/rootfs.tar.xz -C "$root" --no-same-owner
+          bwrap --die-with-parent --bind "$root" / --dev /dev --proc /proc --tmpfs /tmp \
+              --clearenv --setenv PATH /opt/splat/bin:/usr/bin:/bin /bin/bash -ec '
+                  for t in git cmake ninja pkg-config c++ clang \
+                      mips-linux-gnu-as mips-linux-gnu-ld mips-linux-gnu-objcopy; do
+                      command -v "$t" || { echo "missing: $t"; exit 1; }
+                  done
+                  pkg-config --exists sdl2 freetype2 gtk+-3.0 vulkan
+                  /opt/splat/bin/python3 -c "import splat, ipl3checksum, mapfile_parser, git"
+              '
+          rm -rf "$root"
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          FILE: ${{ needs.check.outputs.file }}
+        run: |
+          cd eu/dist/release
+          gh release upload "$TAG" thermic64-recomp-"$FILE"-linux-x86_64.AppImage \
+              thermic64-recomp-"$FILE"-linux-x86_64.tar.gz -R "$GITHUB_REPOSITORY" --clobber
+
+  windows:
+    needs: check
+    if: needs.check.outputs.windows == 'true'
+    uses: ./.github/workflows/eu-windows-release-build.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      file: ${{ needs.check.outputs.file }}
+      release_tag: ${{ needs.check.outputs.tag }}
+
+  publish:
+    needs: [check, linux, windows]
+    if: >-
+      !cancelled() && needs.linux.result == 'success' &&
+      (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          FILE: ${{ needs.check.outputs.file }}
+          WINDOWS: ${{ needs.check.outputs.windows }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              ".[] | select(.draft and .tag_name == \"$TAG\") | .id")"
+          # GitHub's own checksums of the uploaded files.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq \
+              '.[] | select(.name != "SHA256SUMS.txt") | "\(.digest // "" | ltrimstr("sha256:"))  \(.name)"' \
+              > SHA256SUMS.txt
+          expected=2
+          [ "$WINDOWS" != true ] || expected=3
+          if [ "$(grep -cE '^[0-9a-f]{64}  thermic64-recomp-' SHA256SUMS.txt)" != "$expected" ]; then
+              cat SHA256SUMS.txt
+              echo "::error::The draft release does not hold the $expected expected files."
+              exit 1
+          fi
+          gh release upload "$TAG" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+          latest=true
+          [ "$PRERELEASE" != true ] || latest=false
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+              -F draft=false -F prerelease="$PRERELEASE" -f make_latest="$latest" --jq .html_url
+
+      - name: Remove old nightlies
+        if: needs.check.outputs.build == 'true' && needs.check.outputs.prerelease == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              "[.[] | select(.prerelease and (.tag_name | startswith(\"nightly-\")))] | sort_by(.published_at) | reverse | .[$KEEP_NIGHTLIES:] | .[].tag_name")"
+          for tag in $old; do
+              gh release delete "$tag" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done
+
+  # A failed or cancelled build leaves no half-filled draft behind.
+  discard:
+    needs: [check, linux, windows, publish]
+    if: always() && needs.check.outputs.build == 'true' && needs.publish.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Delete the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done

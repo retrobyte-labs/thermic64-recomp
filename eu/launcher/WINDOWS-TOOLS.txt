@@ -1,0 +1,19 @@
+Build tools shipped with the Windows release. Python and redist lie in tools\,
+the others are packed in tools.tar.xz, which the setup unpacks. Each keeps its
+own license (in its folder or in this licenses folder). Parts the setup never
+uses are left out (the list is in eu/launcher/make_release_windows.py).
+
+python      Python (PSF license), with splat and its packages      https://www.python.org
+llvm        llvm-rc and llvm-mt of LLVM (Apache-2.0 with LLVM exceptions)    https://github.com/llvm/llvm-project
+            clang-cl, lld-link and llvm-lib there run the copies inside Zig
+zig         Zig (MIT) with its Clang and LLD (Apache-2.0 with LLVM exceptions) https://ziglang.org
+cmake       CMake (BSD-3-Clause)                                   https://cmake.org
+ninja       Ninja (Apache-2.0)                                     https://github.com/ninja-build/ninja
+mips        GNU binutils for MIPS (GPL-3.0), see binutils-source.txt
+recompiler  N64Recomp and RSPRecomp (MIT), with this port's patches
+xwin        xwin (Apache-2.0 or MIT)                               https://github.com/Jake-Shadle/xwin
+redist      Microsoft Visual C++ runtime DLLs (redistributable files)
+
+Not shipped: the Microsoft C runtime headers and libraries and the Windows SDK
+(downloaded from Microsoft during setup) and RecompFrontend (downloaded from
+GitHub during setup).

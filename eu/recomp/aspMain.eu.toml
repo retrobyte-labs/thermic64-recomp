@@ -1,0 +1,18 @@
+# RSPRecomp config for the European-version audio microcode.
+# Text is byte-identical to US, shifted +0x80 to ROM 0x48E90 (VRAM 0x80247EE0).
+# Data jump table at ROM 0x51C60..0x51C7F is byte-identical to US.
+
+rom_file_path = "../thermic64.eu.z64"
+text_offset = 0x48E90
+text_size = 0xE20
+text_address = 0x04001080
+
+output_file_path = "../RecompiledFuncs/aspMain_rsp.cpp"
+output_function_name = "aspMain_run"
+
+extra_indirect_branch_targets = [
+    0x1118, 0x1470, 0x11DC, 0x1B38,
+    0x1214, 0x187C, 0x1254, 0x12D0,
+    0x12EC, 0x1328, 0x140C, 0x1294,
+    0x1E24, 0x138C, 0x170C, 0x144C,
+]

@@ -1,0 +1,123 @@
+# Builds the Windows release (zip). Used by eu-release.yml, and run by itself on
+# the branch eu-windows to test it, including a setup run with an empty
+# stand-in for the ROM.
+# Like eu-release.yml: keep this file the same on main and nightly.
+name: EU Windows release build
+
+on:
+  push:
+    branches: [eu-windows]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      file:
+        description: Version or date in the file name
+        type: string
+        required: true
+      release_tag:
+        description: Draft release the zip is uploaded to
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  binutils:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Cached MIPS binutils
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: mips-binutils
+          key: mips-binutils-win-${{ hashFiles('eu/launcher/build_mips_binutils_windows.sh') }}
+      - name: Cross-compile
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-source gcc-mingw-w64-x86-64 texinfo
+          bash eu/launcher/build_mips_binutils_windows.sh mips-binutils
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mips-binutils
+          path: mips-binutils
+          retention-days: 1
+
+  windows:
+    needs: binutils
+    runs-on: windows-2022
+    timeout-minutes: 90
+    permissions:
+      contents: write   # to upload into the draft release
+    steps:
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      # RecompFrontend is left out on purpose: it is not shipped.
+      - name: Submodules
+        run: git submodule update --init --recursive --depth 1 -- lib/N64ModernRuntime lib/RT64 lib/Pilotwings64Decomp
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mips-binutils
+          path: ${{ runner.temp }}/mips-binutils
+
+      - name: PortableGit, xwin, Zig and Ninja
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIG_VERSION: 0.14.1
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tmp = $env:RUNNER_TEMP
+          gh release download -R git-for-windows/git -p "PortableGit-*-64-bit.7z.exe" -D "$tmp\dl"
+          7z x -y "-o$tmp\portablegit" (Get-Item "$tmp\dl\PortableGit-*").FullName | Out-Null
+          gh release download -R Jake-Shadle/xwin -p "xwin-*-x86_64-pc-windows-msvc.tar.gz" -D "$tmp\dl"
+          New-Item -ItemType Directory "$tmp\xwin" | Out-Null
+          tar -xzf (Get-Item "$tmp\dl\xwin-*.tar.gz").FullName -C "$tmp\xwin"
+          $zig = "zig-x86_64-windows-$env:ZIG_VERSION"
+          Invoke-WebRequest "https://ziglang.org/download/$env:ZIG_VERSION/$zig.zip" -OutFile "$tmp\dl\$zig.zip"
+          7z x -y "-o$tmp" "$tmp\dl\$zig.zip" | Out-Null
+          Rename-Item "$tmp\$zig" zig
+          gh release download -R ninja-build/ninja -p "ninja-win.zip" -D "$tmp\dl"
+          7z x -y "-o$tmp\ninja" "$tmp\dl\ninja-win.zip" | Out-Null
+
+      - name: Release zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tmp = $env:RUNNER_TEMP
+          $file = "${{ inputs.file }}"
+          if (-not $file) { $file = "test" }
+          $xwin = (Get-ChildItem -Recurse "$tmp\xwin" -Filter xwin.exe | Select-Object -First 1).FullName
+          python eu/launcher/make_release_windows.py $file --binutils "$tmp\mips-binutils" --git "$tmp\portablegit" --xwin $xwin --zig "$tmp\zig" --ninja "$tmp\ninja\ninja.exe"
+
+      - name: Setup run with a stand-in ROM
+        if: github.event_name == 'push' && github.ref == 'refs/heads/eu-windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python eu/tools/ci/dummy_rom_test.py eu/dist/release/thermic64-recomp-test-windows-x64 "$env:RUNNER_TEMP\dummy"
+
+      - name: Add to the release
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          FILE: ${{ inputs.file }}
+        run: gh release upload "$TAG" "eu/dist/release/thermic64-recomp-$FILE-windows-x64.zip" -R "$GITHUB_REPOSITORY" --clobber

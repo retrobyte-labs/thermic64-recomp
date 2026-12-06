@@ -1,0 +1,139 @@
+name: Pilot Wings64 (Europe)
+sha1: fa4e0a1941eea83e09ca00197569e2464d70ecb0
+options:
+  basename: thermic64.eu
+  target_path: baserom.eu.z64
+  elf_path: build/thermic64.eu.elf
+  base_path: ..
+  platform: n64
+  compiler: IDO
+
+  asm_path: asm
+  src_path: src
+  asset_path: bin
+  build_path: build
+  create_asm_dependencies: False
+  asm_emit_size_directive: True
+  disasm_unknown: True
+  auto_link_sections: [".data", ".rodata", ".bss"]
+
+  ld_script_path: build/thermic64.eu.ld
+  ld_dependencies: False
+  ld_sections_allowlist:
+    - .shstrtab
+
+  find_file_boundaries: False
+  header_encoding: ASCII
+  o_as_suffix: True
+  mips_abi_float_regs: o32
+
+  symbol_addrs_path:
+    - config/symbol_addrs.txt
+
+  undefined_funcs_auto_path: build/undefined_funcs_auto.txt
+  undefined_syms_auto_path: build/undefined_syms_auto.txt
+
+  rodata_string_guesser_level: 0
+  data_string_guesser_level: 0
+  libultra_symbols: True
+  hardware_regs: True
+  gfx_ucode: f3d
+  migrate_rodata_to_functions: False
+
+segments:
+  - name: header
+    type: header
+    start: 0x0
+
+  - name: ipl3
+    type: bin
+    start: 0x40
+
+  - name: entry
+    type: code
+    start: 0x1000
+    vram: 0x80200050
+    subsegments:
+      - [0x1000, asm, entrypoint]
+
+  - name: kernel
+    type: code
+    start: 0x1050
+    vram: 0x802000A0
+    follows_vram: entry
+    bss_size: 0x7C060
+    subsegments:
+      - [0x01050, asm, kernel/code_01050]
+      - [0x32A30, asm, kernel/cp0_count]
+      - [0x32A40, asm, kernel/decompress_mio0]
+      - [0x32AE0, asm, kernel/code_32AE0]
+      - [0x39160, asm, kernel/getcount]
+      - [0x39170, asm, kernel/code_39170]
+      - [0x3B840, asm, kernel/sqrtf]
+      - [0x3B850, asm, kernel/viblack]
+      - [0x3B8C0, asm, kernel/writebackdcache]
+      - [0x3B940, asm, kernel/code_3B940]
+      - [0x3BE90, asm, kernel/writebackdcacheall]
+      - [0x3BEC0, asm, kernel/code_3BEC0]
+      - [0x3D640, asm, kernel/invaldcache]
+      - [0x3D6F0, asm, kernel/code_3D6F0]
+      - [0x3E260, asm, kernel/setintmask]
+      - [0x3E2C0, asm, kernel/code_3E2C0]
+      - [0x3FD40, asm, kernel/interrupt]
+      - [0x3FD80, asm, kernel/thread]
+      - [0x3FDC0, asm, kernel/exceptasm]
+      - [0x40630, asm, kernel/vi]
+      - [0x40780, asm, kernel/probetlb]
+      - [0x40840, asm, kernel/code_40840]
+      - [0x430D0, asm, kernel/bcopy]
+      - [0x433E0, asm, kernel/code_433E0]
+      - [0x44530, asm, kernel/setsr]
+      - [0x44540, asm, kernel/getsr]
+      - [0x44550, asm, kernel/setfpccsr]
+      - [0x44560, asm, kernel/code_44560]
+      - [0x44600, asm, kernel/invalicache]
+      - [0x44680, asm, kernel/maptlbrdb]
+      - [0x446E0, asm, kernel/bzero]
+      - [0x44780, asm, kernel/code_44780]
+      - [0x464B0, asm, kernel/setcompare]
+      - [0x464C0, asm, kernel/si]
+      - [0x464F0, asm, kernel/getcause]
+      - [0x46500, asm, kernel/atomic]
+      - [0x46560, bin, rsp/rspboot]
+      - [0x46630, bin, rsp/f3dex]
+      - [0x47A60, bin, rsp/fast3d]
+      - [0x48E90, bin, rsp/aspMain]
+      - [0x49CB0, data, kernel/data]
+      - [0x4D580, rodata, kernel/rodata]
+
+  - name: app
+    type: code
+    start: 0x51F10
+    vram: 0x802CCFC0
+    bss_size: 0x29440
+    subsegments:
+      - [0x51F10, asm, app/code]
+      - [0xD7310, data, app/data]
+      - [0xD9AA0, rodata, app/rodata]
+
+  - name: filetable
+    type: bin
+    start: 0xE02A0
+
+  - name: filesys
+    type: bin
+    start: 0xE12D0
+
+  - name: audio_seq
+    type: bin
+    start: 0x6B2390
+
+  - name: audio_ctl
+    type: bin
+    start: 0x6C6C80
+
+  - name: audio_tbl
+    type: bin
+    start: 0x6CACF0
+
+  - [0x800000]

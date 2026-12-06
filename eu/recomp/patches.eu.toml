@@ -1,0 +1,27 @@
+# N64Recomp config for the EU C patches (eu/tools/build_patches_eu.py).
+# Paths are relative to this file.
+
+[input]
+elf_path = "../build/patches/patches.elf"
+output_func_path = "../RecompiledPatches"
+single_file_output = true
+
+use_absolute_symbols = true
+
+func_reference_syms_file = "../RecompiledFuncs/context/dump.toml"
+data_reference_syms_files = [
+    "../RecompiledFuncs/context/data_dump.toml",
+    "eu_data_syms.toml",
+]
+
+output_binary_path = "../RecompiledPatches/patches.bin"
+unpaired_lo16_warnings = false
+allow_exports = true
+
+recomp_include = """#include "recomp.h"
+#include "../RecompiledFuncs/funcs.h"
+#include "../RecompiledFuncs/reimplemented_decls.h"
+#undef RECOMP_FUNC
+#define RECOMP_FUNC __attribute__((noinline))"""
+
+strict_patch_mode = true
