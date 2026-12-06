@@ -631,6 +631,7 @@ void freeRocketsFrame(Unk80362690* arg0, s32 players) {
     s32 p;
 
     sPlayers = players;
+    freeplayRefillFilm();
     if (freeplayOnline()) {
         return;
     }
@@ -864,6 +865,7 @@ void freeRocketsOnlineFrame(Unk80362690* arg0, s32 local) {
     s32 host = (local == 0);
 
     sPlayers = 2;
+    freeplayRefillFilm();
     pw64_player_switch(local);
     rocketPlayerFrame(arg0, local);
     rocketMirrorRemote(arg0, remote);

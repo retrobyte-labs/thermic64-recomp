@@ -69,6 +69,7 @@ symbols = [
     { name = "D_8034F164", vram = 0x80353054 },
     { name = "D_8034F850", vram = 0x80353810 },
     { name = "D_8034F854", vram = 0x80353814 },
+    { name = "D_8035052C", vram = 0x803545EC },
     { name = "D_80362698", vram = 0x803667F8 },
     { name = "D_80362748", vram = 0x803668B0 },
     { name = "D_80362E88", vram = 0x80366FF0 },

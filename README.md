@@ -191,10 +191,11 @@ Choose **Free play** in the title menu, pick an island, one player, two players
 or online, and a vehicle and pilot for everyone (all vehicles but the
 cannonball). There are no tasks and no time limit, and nothing is saved.
 
-Every vehicle can fire rockets with **L** (the gyrocopter also with Z). With two
-players, on one machine or online, a hit counts a point and the one who was hit
+With two players, on one machine or online, every vehicle can fire rockets with
+**L** (the gyrocopter also with Z); a hit counts a point and the one who was hit
 starts again. The **Rockets** setting on the first page switches them off for the
-whole flight (online, the host decides); a duel needs them and is off then.
+whole flight (online, the host decides); a duel needs them and is off then. A
+single flight has no rockets and no crosshair. Photos are unlimited in free play.
 
 With two players there is also a **Duel** page: off, first to a number of hits,
 or most hits in a time. Whoever is ahead when the goal or the time is reached

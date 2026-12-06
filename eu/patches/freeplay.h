@@ -41,6 +41,8 @@ void freeplayAfterTaskLoad(Unk80362690* arg0);
  * ready to fly. */
 void freeplayPlayerSetup(Unk80362690_Unk0* slot, s32 player);
 s32 freeplayStartsClose(void);
+/* Once per frame: the photo counter starts at zero again. */
+void freeplayRefillFilm(void);
 void freeplaySplitReady(Unk80362690* arg0);
 
 /* Online: each machine flies one vehicle, player 0 is the host's and player 1

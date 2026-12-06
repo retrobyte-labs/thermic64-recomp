@@ -451,7 +451,8 @@ static s32 freeStartFlight(void) {
         return FALSE;
     }
     pw64_set_split_enabled(sPlayers == 2);
-    freeDuelUnpack((sPlayers == 2) ? freeDuelPack() : (freeDuelPack() & 2u));
+    // One player flies without rockets and crosshair (bit 1 = rockets off).
+    freeDuelUnpack((sPlayers == 2) ? freeDuelPack() : 2u);
     return TRUE;
 }
 
@@ -517,7 +518,7 @@ static void freeBeginBoxes(void) {
 
 static s32 freePageRows(void) {
     if (sSelPage == FREE_PAGE_COMMON) {
-        return 4;
+        return (sSelPlayers == 1) ? 3 : 4; // no rockets for one player
     }
     return (sSelPage == FREE_PAGE_DUEL) ? 3 : 2;
 }
@@ -1120,6 +1121,14 @@ void freeplayPlayerSetup(Unk80362690_Unk0* slot, s32 player) {
     slot->veh = sPlayerVehicle[player];
     slot->pilot = sPlayerPilot[player];
     freeUseStartPad(player);
+}
+
+// Free flight has no limit on photos: the game counts the pictures taken, and
+// counting from zero again every frame leaves it with all of its film.
+extern s32 D_8035052C;
+
+void freeplayRefillFilm(void) {
+    D_8035052C = 0;
 }
 
 s32 freeplayStartsClose(void) {

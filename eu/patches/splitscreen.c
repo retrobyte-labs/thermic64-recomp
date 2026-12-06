@@ -828,6 +828,24 @@ RECOMP_PATCH s32 gameUpdateStateTestSetup(Unk80362690* arg0) {
                 firstBlend = sp28;
             }
 
+            if (gFreePlayActive) {
+                // The vehicles must not touch at the start (their collision radii
+                // add up to 3.2 up to 6.4): more room for the small ones.
+                switch (temp_s0->veh) {
+                case VEHICLE_ROCKET_BELT:
+                case VEHICLE_JUMBLE_HOPPER:
+                    if (p2OffsetX < 5.0f) {
+                        p2OffsetX = 5.0f;
+                    }
+                    break;
+                case VEHICLE_GYROCOPTER:
+                    if (p2OffsetX < 8.0f) {
+                        p2OffsetX = 8.0f;
+                    }
+                    break;
+                }
+            }
+
             if (p == 1 && startMat != NULL && (!gFreePlayActive || freeplayStartsClose())) {
                 uvMat4Copy(&p2Start, startMat);
                 uvMat4LocalTranslate(&p2Start, p2OffsetX, 0.0f, 0.0f);
