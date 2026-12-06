@@ -10,18 +10,18 @@
 #   patch number counts up. For a new minor or major version: "Run workflow",
 #   channel stable, with that version.
 # Nightly: once per night from the branch nightly, only if it has such a change
-#   since the last nightly. Pre-release, tag nightly-<date>-t<HHMM>-<commit>
-#   (UTC). The last 5 are kept.
+#   since the last nightly. Pre-release, tag v<next>-beta.<n>, where <next> is
+#   the patch number after the last stable version and <n> counts up from 1:
+#     v0.1.0-beta.1, v0.1.0-beta.2, v0.1.0 (stable), v0.1.1-beta.1, ...
+#   Each stable version comes after its betas, as in SemVer. The last 5 betas
+#   are kept (the newest tag is always kept, so the count never restarts).
 #
 # Every build has its own tag, because RecompLauncher finds updates by the tag.
-# RecompLauncher takes the order of GitHub's release list, and GitHub orders
-# releases of the same day by their tag name. So a later tag must also sort
-# higher: the time comes before the commit id. Its "t" sorts above the commit
-# ids of the older tags nightly-<date>-<commit>.
-# File names carry only the date or version: for an AppImage added by hand,
-# RecompLauncher sees a newer one as the same game only if the names match
-# apart from such parts. So no commit id and no channel word in the file name:
-# one library entry can be switched between stable and nightly.
+# RecompLauncher takes the order of GitHub's release list, which is newest
+# first, so a release must be created after the one before it. Check the order
+# after the first builds: GitHub breaks ties between releases of one day by tag
+# name, and there "v0.1.0-beta.2" sorts above "v0.1.0".
+# File names carry the tag, e.g. thermic64-recomp-v0.1.0-beta.2-linux-x86_64.AppImage.
 # The schedule and the "Run workflow" button only work from the copy of this
 # file on main. Keep it the same on main and nightly.
 name: EU installer release
@@ -57,7 +57,7 @@ concurrency:
 
 env:
   CHANNEL: ${{ github.event_name == 'push' && 'stable' || inputs.channel || 'nightly' }}
-  KEEP_NIGHTLIES: 5
+  KEEP_NIGHTLIES: 5 # betas kept
   WINDOWS_IN_STABLE: false
 
 jobs:
@@ -87,13 +87,15 @@ jobs:
         run: |
           head="$(git rev-parse HEAD)"
           build=true
+          # Tags, not releases: a deleted release leaves its tag, and the number
+          # stays used.
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')"
+          # The highest stable v<x>.<y>.<z> tag.
+          stable="$(sed -n 's#^refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' <<< "$tags" | sort -V | tail -n1)"
           if [ "$CHANNEL" = stable ]; then
               branch=main
               prerelease=false
-              # The highest v<x>.<y>.<z> tag. Tags, not releases: a deleted
-              # release leaves its tag, and the number stays used.
-              tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')"
-              last="$(sed -n 's#^refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' <<< "$tags" | sort -V | tail -n1)"
+              last="$stable"
               if [ -n "$VERSION_INPUT" ]; then
                   number="${VERSION_INPUT#v}"
                   if ! [[ "$number" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -119,11 +121,19 @@ jobs:
                   echo "::error::A version belongs to a stable build. Choose the channel stable."
                   exit 1
               fi
-              now="$(date -u +%Y%m%d-t%H%M)"
-              file="${now%-*}"
-              tag="nightly-$now-${head::7}"
+              # The version the betas lead to: the patch number after the last
+              # stable one. The first ever is 0.1.0.
+              if [ -n "$stable" ]; then
+                  base="${stable#v}"
+                  base="${base%.*}.$(( ${base##*.} + 1 ))"
+              else
+                  base=0.1.0
+              fi
+              n="$(grep -oE "^refs/tags/v${base//./\\.}-beta\.[0-9]+$" <<< "$tags" | sed 's/.*beta\.//' | sort -n | tail -n1 || true)"
+              tag="v$base-beta.$(( ${n:-0} + 1 ))"
+              file="$tag"
               last="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-                  '[.[] | select((.draft | not) and (.tag_name | startswith("nightly-")))] | sort_by(.published_at) | last | .tag_name // empty')"
+                  '[.[] | select((.draft | not) and .prerelease and (.tag_name | test("^nightly-|-beta[.]")))] | sort_by(.published_at) | last | .tag_name // empty')"
           fi
           # A version typed in by hand is always built.
           if [ "$FORCE" != true ] && [ -z "$VERSION_INPUT" ] && [ -n "$last" ]; then
@@ -290,7 +300,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           old="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-              "[.[] | select(.prerelease and (.tag_name | startswith(\"nightly-\")))] | sort_by(.published_at) | reverse | .[$KEEP_NIGHTLIES:] | .[].tag_name")"
+              "[.[] | select(.prerelease and (.tag_name | test(\"^nightly-|-beta[.]\")))] | sort_by(.published_at) | reverse | .[$KEEP_NIGHTLIES:] | .[].tag_name")"
           for tag in $old; do
               gh release delete "$tag" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
           done
