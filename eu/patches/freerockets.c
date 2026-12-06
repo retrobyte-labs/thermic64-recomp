@@ -71,6 +71,13 @@ typedef struct {
 static GyrocopterData sLauncher[ROCKET_PLAYERS] __attribute__((aligned(16)));
 // Rockets switched off in the selection: nobody fires, no crosshair, no hint.
 static s32 sRocketsOff = FALSE;
+// Rockets that are nearly on their way turn a little towards the other player.
+static s32 sAssist = FALSE;
+// Cosine of the widest angle between rocket and other player that is corrected.
+#define ROCKET_ASSIST_COS 0.9903f
+#define ROCKET_ASSIST_RANGE 700.0f
+// Share of the remaining angle that is turned per second.
+#define ROCKET_ASSIST_TURN 2.0f
 // Sound of a launcher rocket in flight (the gyrocopter keeps its own in its data).
 static u8 sRocketSound[ROCKET_PLAYERS][ROCKET_SLOTS];
 // Crosshair height as shown: follows the camera, but without its jitter.
@@ -191,6 +198,10 @@ void freeRocketsEnable(s32 on) {
             rocketMessage(p, ROCKET_MSG_NONE, 0.0f);
         }
     }
+}
+
+void freeRocketsAssist(s32 on) {
+    sAssist = on;
 }
 
 s32 freeRocketsEnabled(void) {
@@ -464,6 +475,84 @@ static s32 rocketAimSmooth(s32 player, s32 target) {
     return (s32)sAimShown[player];
 }
 
+// Turns the three axes of a rocket's matrix about a unit axis.
+static void rocketTurn(Mtx4F* m, f32 ax, f32 ay, f32 az, f32 angle) {
+    f32 c = uvCosF(angle);
+    f32 s = uvSinF(angle);
+    s32 r;
+
+    for (r = 0; r < 3; r++) {
+        f32 x = m->m[r][0];
+        f32 y = m->m[r][1];
+        f32 z = m->m[r][2];
+        f32 dot = (ax * x) + (ay * y) + (az * z);
+
+        m->m[r][0] = (x * c) + (((ay * z) - (az * y)) * s) + (ax * dot * (1.0f - c));
+        m->m[r][1] = (y * c) + (((az * x) - (ax * z)) * s) + (ay * dot * (1.0f - c));
+        m->m[r][2] = (z * c) + (((ax * y) - (ay * x)) * s) + (az * dot * (1.0f - c));
+    }
+}
+
+// A rocket of this player that already points almost at the other one turns a
+// little towards him, so a good aim hits and a near miss often does too.
+static void rocketAssist(GyrocopterData* rack, s32 player) {
+    s32 other = 1 - player;
+    f32 share = ROCKET_ASSIST_TURN * D_8034F854;
+    s32 i;
+
+    if (!sAssist || !sHittable[other]) {
+        return;
+    }
+    if (share > 1.0f) {
+        share = 1.0f;
+    }
+    for (i = 0; i < ROCKET_SLOTS; i++) {
+        Mtx4F* m = &rack->unk690[i].unk0;
+        f32 vx;
+        f32 vy;
+        f32 vz;
+        f32 len;
+        f32 dx;
+        f32 dy;
+        f32 dz;
+        f32 cosA;
+        f32 ax;
+        f32 ay;
+        f32 az;
+        f32 sinA;
+
+        if (rack->unk690[i].unk48 != ROCKET_FLYING) {
+            continue;
+        }
+        vx = sTarget[other].x - m->m[3][0];
+        vy = sTarget[other].y - m->m[3][1];
+        vz = sTarget[other].z - m->m[3][2];
+        len = uvSqrtF((vx * vx) + (vy * vy) + (vz * vz));
+        if (len < 15.0f || len > ROCKET_ASSIST_RANGE) {
+            continue;
+        }
+        vx /= len;
+        vy /= len;
+        vz /= len;
+        dx = m->m[1][0];
+        dy = m->m[1][1];
+        dz = m->m[1][2];
+        cosA = (dx * vx) + (dy * vy) + (dz * vz);
+        if (cosA < ROCKET_ASSIST_COS || cosA > 0.99999f) {
+            continue;
+        }
+        ax = (dy * vz) - (dz * vy);
+        ay = (dz * vx) - (dx * vz);
+        az = (dx * vy) - (dy * vx);
+        sinA = uvSqrtF((ax * ax) + (ay * ay) + (az * az));
+        if (sinA < 0.00001f) {
+            continue;
+        }
+        // Within about 8 degrees the angle is as good as its sine.
+        rocketTurn(m, ax / sinA, ay / sinA, az / sinA, sinA * share);
+    }
+}
+
 // One player's part of the frame: where the vehicle is, fire, move the launcher.
 static void rocketPlayerFrame(Unk80362690* arg0, s32 player) {
     Unk80362690_Unk0* slot = &arg0->unkC[arg0->unk9C];
@@ -535,6 +624,7 @@ static void rocketPlayerFrame(Unk80362690* arg0, s32 player) {
         }
     }
 
+    rocketAssist(rack, player);
     // The gyrocopter moves its rockets itself.
     if (slot->veh != VEHICLE_GYROCOPTER) {
         func_802F7224(rack);

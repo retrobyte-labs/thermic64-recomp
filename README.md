@@ -193,8 +193,10 @@ cannonball). There are no tasks and no time limit, and nothing is saved.
 
 With two players, on one machine or online, every vehicle can fire rockets with
 **L** (the gyrocopter also with Z); a hit counts a point and the one who was hit
-starts again. The **Rockets** setting on the first page switches them off for the
-whole flight (online, the host decides); a duel needs them and is off then. A
+starts again. The **Rockets** setting on the first page is **Aim assist** (default: a rocket
+that already points almost at the other player turns a little towards him), **On**
+(plain rockets) or **Off** for the whole flight (online, the host decides); a duel
+needs rockets and is off then. A
 single flight has no rockets and no crosshair. Photos are unlimited in free play.
 
 With two players there is also a **Duel** page: off, first to a number of hits,

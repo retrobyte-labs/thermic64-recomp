@@ -30,6 +30,8 @@ f32 freeDuelClock(void);
  * nobody can fire and there is no crosshair, hint or duel. */
 void freeRocketsEnable(s32 on);
 s32 freeRocketsEnabled(void);
+/* Own rockets that fly almost at the other player turn a little towards him. */
+void freeRocketsAssist(s32 on);
 
 /* A flight is being set up: no rockets, no points. */
 void freeRocketsReset(void);
